@@ -1,28 +1,52 @@
 # note taker
 
-Resumo ao vivo de aulas no Mac: transcrição on-device (SpeechTranscriber, macOS 26+) + Claude, gravando no Obsidian.
+App para Mac que monta, ao vivo, um **mind map dos pontos de discussão** de uma aula do MBA, a partir de:
 
-## Fase 0: transcrição ao vivo (sem IA, custo zero)
+1. a fala da aula, transcrita 100% no Mac (SpeechTranscriber da Apple, macOS 26+, sem custo);
+2. suas anotações, digitadas no próprio app;
+3. o material da sessão no Obsidian (Case Resume pré-aula ou, sem ele, os PDFs).
 
-Transcreve o microfone e grava cada frase finalizada, com carimbo de tempo, num `.md`.
-O Obsidian mostra o arquivo crescendo em tempo real.
+A IA é o Claude Haiku 5.5: cerca de US$0,05 por aula de 1h15.
+
+## A janela
+
+| Minhas anotações | Transcrição ao vivo | Mind map da discussão |
+|---|---|---|
+| Markdown com bullets: Tab/Shift+Tab recuam, Enter continua a lista, ⌘B negrito, ⌘L bullet, ⌘⇧L checkbox, ⌘1/⌘2 títulos; salva em `Session N/Anotações.md` | idioma escolhido no 🌐 da barra; frases com horário; o trecho provisório aparece em cinza | mapa mental de verdade (raiz no centro, ramos dos dois lados), com zoom (pinça, ⌘+ / ⌘−) e rolagem; pontos novos em amarelo ("NOVO"), os da rodada anterior em amarelo-claro, e o ramo em discussão agora com 🔥. Aba "Takeaways e preparação" ao lado |
+
+Tudo fica na pasta da sessão, dentro de `Claude generated/`:
+- `Transcrição da aula (Session N) - dd-mm-aa.md`
+- `Mind map da aula (Session N) - dd-mm-aa.md` (diagrama Mermaid `mindmap` + bullets aninhados, abre direto no Obsidian)
+
+Se fechar e reabrir o app no mesmo dia, o mind map continua de onde parou.
+
+## Rodar
+
+**Pelo Xcode:** abra `NoteTaker.xcodeproj` e aperte ⌘R.
+
+**Instalar em Aplicativos** (para abrir pelo Launchpad/Spotlight sem o Xcode):
 
 ```bash
-cd "<pasta note-taker>"
-# o build fica fora do iCloud para não sincronizar lixo
-swift build -c release --scratch-path ~/.cache/note-taker-build
-
-~/.cache/note-taker-build/release/Transcribe \
-  "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/vida/01 Carreira/MBA IESE/4th term/<Disciplina>/Session N/Claude generated/Transcrição.md"
+./install.sh
 ```
 
-- Na primeira vez o macOS pede acesso ao microfone para o Terminal. Aceite.
-- Na primeira vez também baixa o modelo de fala em inglês da Apple.
-- `--locale pt-BR` troca o idioma (padrão `en-US`).
-- `Ctrl+C` encerra e salva o último trecho.
+Uso:
+1. **Escolher sessão…** e aponte para a pasta `Session N` da aula.
+2. **Começar** quando a aula iniciar. O mind map atualiza a cada 3 min (ou em **Atualizar agora**).
+3. **Encerrar** (⌘.) no fim: sai a versão final e o custo da aula na barra de baixo.
 
-## Próximas fases
+Na primeira vez o macOS pede o microfone e baixa o modelo de fala em inglês.
 
-1. Resumo estruturado ao vivo com Claude Haiku 5.5 a cada ~4 min (macro pontos, perguntas, respostas, takeaways).
-2. Ler suas anotações (`Anotações.md` da sessão) e o Case Resume pré-aula; marcar o que a aula confirmou ou derrubou.
-3. Revisão final opcional com Claude Sonnet 5.5; flashcards no Mochi; tarefas no Todoist.
+**Chave da API** fica no Keychain, nunca em arquivo:
+
+```bash
+security add-generic-password -a "$USER" -s note-taker-anthropic -w
+```
+
+Se o macOS perguntar se o app pode ler o Keychain, clique em "Sempre permitir".
+
+## Próximos passos
+
+- Empacotar como `.app` de verdade (ícone, abrir pelo Launchpad).
+- Sugerir a sessão de hoje pelo calendário do term.
+- Revisão final com um modelo melhor; flashcards no Mochi; tarefas no Todoist.
