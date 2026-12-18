@@ -6,8 +6,8 @@ let package = Package(
     platforms: [.macOS("26.0")],
     targets: [
         .executableTarget(
-            name: "Transcribe",
-            path: "Sources/Transcribe",
+            name: "NoteTaker",
+            path: "Sources/NoteTaker",
             swiftSettings: [.swiftLanguageMode(.v5)]
         )
     ]

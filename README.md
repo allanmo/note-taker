@@ -1,54 +1,49 @@
 # note taker
 
-Resumo ao vivo de aulas no Mac: transcrição on-device (SpeechTranscriber, macOS 26+) + Claude, gravando no Obsidian.
+App para Mac que monta, ao vivo, um **mind map dos pontos de discussão** de uma aula do MBA, a partir de:
 
-## Fase 0: transcrição ao vivo (sem IA, custo zero)
+1. a fala da aula, transcrita 100% no Mac (SpeechTranscriber da Apple, macOS 26+, sem custo);
+2. suas anotações, digitadas no próprio app;
+3. o material da sessão no Obsidian (Case Resume pré-aula ou, sem ele, os PDFs).
 
-Transcreve o microfone e grava cada frase finalizada, com carimbo de tempo, num `.md`.
-O Obsidian mostra o arquivo crescendo em tempo real.
+A IA é o Claude Haiku 5.5: cerca de US$0,05 por aula de 1h15.
+
+## A janela
+
+| Minhas anotações | Transcrição ao vivo | Mind map da discussão |
+|---|---|---|
+| você digita; salva em `Session N/Anotações.md` | frases com horário; o trecho provisório aparece em cinza | pergunta central + cartões por tema com bullets, preparação × aula, takeaways, dúvidas |
+
+Tudo fica na pasta da sessão, dentro de `Claude generated/`:
+- `Transcrição da aula (Session N) - dd-mm-aa.md`
+- `Mind map da aula (Session N) - dd-mm-aa.md` (diagrama Mermaid `mindmap` + bullets aninhados, abre direto no Obsidian)
+
+Se fechar e reabrir o app no mesmo dia, o mind map continua de onde parou.
+
+## Rodar
 
 ```bash
 cd "<pasta note-taker>"
-# o build fica fora do iCloud para não sincronizar lixo
-swift build -c release --scratch-path ~/.cache/note-taker-build
-
-~/.cache/note-taker-build/release/Transcribe \
-  "~/Library/Mobile Documents/iCloud~md~obsidian/Documents/vida/01 Carreira/MBA IESE/4th term/<Disciplina>/Session N/Claude generated/Transcrição.md"
+swift build -c release --scratch-path ~/.cache/note-taker-build   # build fora do iCloud
+~/.cache/note-taker-build/release/NoteTaker
 ```
 
-- Na primeira vez o macOS pede acesso ao microfone para o Terminal. Aceite.
-- Na primeira vez também baixa o modelo de fala em inglês da Apple.
-- `--locale pt-BR` troca o idioma (padrão `en-US`).
-- `Ctrl+C` encerra e salva o último trecho.
+1. **Escolher sessão…** e aponte para a pasta `Session N` da aula.
+2. **Começar** quando a aula iniciar. O mind map atualiza a cada 3 min (ou em **Atualizar agora**).
+3. **Encerrar** (⌘.) no fim: sai a versão final e o custo da aula na barra de baixo.
 
-## Fase 1: resumo ao vivo com Claude (~US$0,03–0,05 por aula)
+Na primeira vez: o macOS pede o microfone (para o Terminal) e baixa o modelo de fala em inglês.
 
-Com `--session`, o app grava a transcrição e mantém um resumo estruturado dentro de `Session N/Claude generated/`:
-
-- `Transcrição da aula (Session N) - dd-mm-aa.md`: frases com horário.
-- `Resumo ao vivo (Session N) - dd-mm-aa.md`: atualizado a cada 4 min com Claude Haiku 5.5 (macro pontos, perguntas e respostas, frameworks, preparação × aula, takeaways). No Ctrl+C sai a versão final.
-
-O resumidor lê:
-- **Suas anotações:** `Session N/Anotações.md` (escreva no Obsidian durante a aula; `--notes` troca o arquivo).
-- **Material:** os resumos pré-aula `.md` em `Claude generated/` (Case Resume). Se não houver, o texto dos PDFs da sessão.
-
-```bash
-S=~/Library/Mobile\ Documents/iCloud~md~obsidian/Documents/vida/01\ Carreira/MBA\ IESE/4th\ term
-~/.cache/note-taker-build/release/Transcribe --session "$S/<Disciplina> - TF/Session N"
-```
-
-Opções: `--every 4` (minutos entre atualizações), `--no-ai` (só transcrição), `--locale en-US`.
-
-**Chave da API:** fica no Keychain, nunca em arquivo:
+**Chave da API** fica no Keychain, nunca em arquivo:
 
 ```bash
 security add-generic-password -a "$USER" -s note-taker-anthropic -w
 ```
 
-Na primeira chamada o macOS pode perguntar se `Transcribe` pode ler o Keychain: clique em "Sempre permitir".
-Ao fim da aula o terminal mostra os tokens usados e o custo estimado.
+Se o macOS perguntar se o app pode ler o Keychain, clique em "Sempre permitir".
 
-## Próximas fases
+## Próximos passos
 
-2. App com janela (menu bar) e escolha da aula pelo calendário do term.
-3. Revisão final opcional com Claude Sonnet 5.5; flashcards no Mochi; tarefas no Todoist.
+- Empacotar como `.app` de verdade (ícone, abrir pelo Launchpad).
+- Sugerir a sessão de hoje pelo calendário do term.
+- Revisão final com um modelo melhor; flashcards no Mochi; tarefas no Todoist.
