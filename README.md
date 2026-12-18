@@ -22,17 +22,20 @@ Se fechar e reabrir o app no mesmo dia, o mind map continua de onde parou.
 
 ## Rodar
 
+**Pelo Xcode:** abra `NoteTaker.xcodeproj` e aperte ⌘R.
+
+**Instalar em Aplicativos** (para abrir pelo Launchpad/Spotlight sem o Xcode):
+
 ```bash
-cd "<pasta note-taker>"
-swift build -c release --scratch-path ~/.cache/note-taker-build   # build fora do iCloud
-~/.cache/note-taker-build/release/NoteTaker
+./install.sh
 ```
 
+Uso:
 1. **Escolher sessão…** e aponte para a pasta `Session N` da aula.
 2. **Começar** quando a aula iniciar. O mind map atualiza a cada 3 min (ou em **Atualizar agora**).
 3. **Encerrar** (⌘.) no fim: sai a versão final e o custo da aula na barra de baixo.
 
-Na primeira vez: o macOS pede o microfone (para o Terminal) e baixa o modelo de fala em inglês.
+Na primeira vez o macOS pede o microfone e baixa o modelo de fala em inglês.
 
 **Chave da API** fica no Keychain, nunca em arquivo:
 
