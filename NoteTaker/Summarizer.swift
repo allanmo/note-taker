@@ -43,6 +43,10 @@ final class Summarizer {
     vão em "sub" (bullets curtos).
     - "type": ideia, pergunta (do professor), resposta (da turma/professor), dado (número), framework ou exemplo.
     - "from_notes": true quando o ponto veio das anotações do aluno (elas têm prioridade).
+    - "is_new": true SÓ nos pontos criados ou mudados de verdade nesta atualização; false nos que já existiam.
+    - "in_focus": true no branch (ou nos até 2 branches) em que a discussão está AGORA, \
+    pelo trecho mais recente da transcrição; false nos demais.
+    - Não reescreva o texto de pontos antigos sem motivo: mantenha a redação para o aluno reconhecer o mapa.
     - "time": "[hh:mm]" da primeira menção na transcrição, ou "" se veio só das anotações.
     - "central_question": a pergunta que a aula está tentando responder, em uma frase.
     - "prep_vs_class": só se houver resumo pré-aula com afirmações ou assertion trees: \
@@ -75,7 +79,7 @@ final class Summarizer {
         </anotacoes_do_aluno>
         """
         if final {
-            update += "\n\nA aula TERMINOU. Faça a versão final: consolide os branches, feche os takeaways, a seção preparação × aula e as dúvidas para revisar."
+            update += "\n\nA aula TERMINOU. Faça a versão final (is_new e in_focus todos false): consolide os branches, feche os takeaways, a seção preparação × aula e as dúvidas para revisar."
         }
 
         let body: [String: Any] = [

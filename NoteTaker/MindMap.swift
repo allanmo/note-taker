@@ -11,19 +11,44 @@ struct MindMap: Codable, Equatable {
 
     struct Branch: Codable, Equatable {
         var topic: String
+        var inFocus: Bool
         var points: [Point]
+
+        enum CodingKeys: String, CodingKey {
+            case topic, points
+            case inFocus = "in_focus"
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            topic = try c.decode(String.self, forKey: .topic)
+            inFocus = try c.decodeIfPresent(Bool.self, forKey: .inFocus) ?? false
+            points = try c.decodeIfPresent([Point].self, forKey: .points) ?? []
+        }
     }
 
     struct Point: Codable, Equatable {
         var text: String
         var type: String // ideia | pergunta | resposta | dado | framework | exemplo
         var fromNotes: Bool
+        var isNew: Bool
         var time: String
         var sub: [String]
 
         enum CodingKeys: String, CodingKey {
             case text, type, time, sub
             case fromNotes = "from_notes"
+            case isNew = "is_new"
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            text = try c.decode(String.self, forKey: .text)
+            type = try c.decodeIfPresent(String.self, forKey: .type) ?? "ideia"
+            fromNotes = try c.decodeIfPresent(Bool.self, forKey: .fromNotes) ?? false
+            isNew = try c.decodeIfPresent(Bool.self, forKey: .isNew) ?? false
+            time = try c.decodeIfPresent(String.self, forKey: .time) ?? ""
+            sub = try c.decodeIfPresent([String].self, forKey: .sub) ?? []
         }
     }
 
@@ -56,10 +81,11 @@ extension MindMap {
             "text": str,
             "type": ["type": "string", "enum": ["ideia", "pergunta", "resposta", "dado", "framework", "exemplo"]],
             "from_notes": ["type": "boolean"],
+            "is_new": ["type": "boolean"],
             "time": str,
             "sub": arr(str),
         ])
-        let branch = obj(["topic": str, "points": arr(point)])
+        let branch = obj(["topic": str, "in_focus": ["type": "boolean"], "points": arr(point)])
         let check = obj([
             "claim": str,
             "verdict": ["type": "string", "enum": ["confirmado", "derrubado", "aberto"]],
@@ -94,7 +120,7 @@ extension MindMap {
             }
             md += "```\n\n## Pontos de discussão\n\n"
             for b in branches {
-                md += "- **\(b.topic)**\n"
+                md += "- **\(b.topic)**" + (b.inFocus ? " 🔥" : "") + "\n"
                 for p in b.points {
                     let time = p.time.isEmpty ? "" : " `\(p.time)`"
                     let mine = p.fromNotes ? " ✍️" : ""

@@ -2,6 +2,11 @@ import AppKit
 import Foundation
 import Observation
 
+struct LocaleOption: Identifiable, Hashable {
+    let id: String
+    let name: String
+}
+
 struct TranscriptLine: Identifiable, Equatable {
     let id = UUID()
     let stamp: String
@@ -24,7 +29,13 @@ final class AppModel {
     var costText = ""
     var lastMapUpdate: Date?
     var everyMinutes: Double = 3
-    var localeID = "en-US"
+    var localeID = UserDefaults.standard.string(forKey: "localeID") ?? "en-US"
+    /// Idiomas que a transcrição da Apple suporta neste Mac (carregados ao abrir o app).
+    var availableLocales: [LocaleOption] = []
+    /// Textos dos pontos que eram novos na atualização anterior (destaque mais fraco).
+    var previouslyNew: Set<String> = []
+
+    @ObservationIgnored let notesProxy = NotesEditorProxy()
 
     @ObservationIgnored private let engine = TranscriptionEngine()
     @ObservationIgnored private var summarizer: Summarizer?
@@ -37,6 +48,24 @@ final class AppModel {
 
     private static let vaultMBA = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Mobile Documents/iCloud~md~obsidian/Documents/vida/01 Carreira/MBA IESE", isDirectory: true)
+
+    // MARK: - Idiomas
+
+    func loadLocales() async {
+        let locales = await TranscriptionEngine.supportedLocales()
+        let pt = Locale(identifier: "pt-BR")
+        availableLocales = locales
+            .map { LocaleOption(id: $0.identifier(.bcp47), name: pt.localizedString(forIdentifier: $0.identifier) ?? $0.identifier) }
+            .sorted { $0.name < $1.name }
+        if !availableLocales.contains(where: { $0.id == localeID }),
+           let en = availableLocales.first(where: { $0.id.hasPrefix("en") }) {
+            localeID = en.id
+        }
+    }
+
+    func localeChanged() {
+        UserDefaults.standard.set(localeID, forKey: "localeID")
+    }
 
     // MARK: - Sessão
 
@@ -67,6 +96,7 @@ final class AppModel {
         volatileText = ""
         sentLines = 0
         mindMap = ctx.loadSavedMindMap()
+        previouslyNew = []
         costText = ""
         status = mindMap == nil
             ? "Sessão pronta. Aperte Começar quando a aula iniciar."
@@ -185,6 +215,7 @@ final class AppModel {
         let transcript = newLines.map { "[\($0.stamp)] \($0.text)" }.joined(separator: "\n")
         do {
             let updated = try await summarizer.update(current: mindMap, newTranscript: transcript, notes: currentNotes, final: final)
+            previouslyNew = Set((mindMap?.branches ?? []).flatMap(\.points).filter(\.isNew).map(\.text))
             mindMap = updated
             sentLines += newLines.count
             lastSentNotes = currentNotes

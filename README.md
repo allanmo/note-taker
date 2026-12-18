@@ -12,7 +12,7 @@ A IA é o Claude Haiku 5.5: cerca de US$0,05 por aula de 1h15.
 
 | Minhas anotações | Transcrição ao vivo | Mind map da discussão |
 |---|---|---|
-| você digita; salva em `Session N/Anotações.md` | frases com horário; o trecho provisório aparece em cinza | pergunta central + cartões por tema com bullets, preparação × aula, takeaways, dúvidas |
+| Markdown com bullets: Tab/Shift+Tab recuam, Enter continua a lista, ⌘B negrito, ⌘L bullet, ⌘⇧L checkbox, ⌘1/⌘2 títulos; salva em `Session N/Anotações.md` | idioma escolhido no 🌐 da barra; frases com horário; o trecho provisório aparece em cinza | mapa mental de verdade (raiz no centro, ramos dos dois lados), com zoom (pinça, ⌘+ / ⌘−) e rolagem; pontos novos em amarelo ("NOVO"), os da rodada anterior em amarelo-claro, e o ramo em discussão agora com 🔥. Aba "Takeaways e preparação" ao lado |
 
 Tudo fica na pasta da sessão, dentro de `Claude generated/`:
 - `Transcrição da aula (Session N) - dd-mm-aa.md`

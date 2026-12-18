@@ -37,6 +37,8 @@ struct HeaderBar: View {
             }
             .disabled(model.isRecording)
 
+            LanguagePicker()
+
             Spacer()
 
             if model.isUpdatingMap {
@@ -74,6 +76,29 @@ struct HeaderBar: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+}
+
+struct LanguagePicker: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        Picker(selection: $model.localeID) {
+            if model.availableLocales.isEmpty {
+                Text(model.localeID).tag(model.localeID)
+            }
+            ForEach(model.availableLocales) { loc in
+                Text(loc.name).tag(loc.id)
+            }
+        } label: {
+            Image(systemName: "globe")
+        }
+        .frame(width: 210)
+        .help("Idioma da aula (para a transcrição)")
+        .disabled(model.isRecording)
+        .onChange(of: model.localeID) { model.localeChanged() }
+        .task { await model.loadLocales() }
     }
 }
 
@@ -121,11 +146,9 @@ struct NotesPane: View {
         @Bindable var model = model
         VStack(spacing: 0) {
             PaneHeader(title: "Minhas anotações", systemImage: "square.and.pencil")
-            TextEditor(text: $model.notes)
-                .font(.system(size: 14))
-                .scrollContentBackground(.hidden)
-                .padding(8)
-                .disabled(model.session == nil)
+            NotesFormatBar(proxy: model.notesProxy)
+            Divider()
+            NotesEditor(text: $model.notes, proxy: model.notesProxy, isEditable: model.session != nil)
                 .onChange(of: model.notes) { model.notesChanged() }
         }
     }
@@ -181,70 +204,37 @@ struct TranscriptPane: View {
 
 struct MindMapPane: View {
     @Environment(AppModel.self) private var model
-
-    static let palette: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .brown]
+    @State private var tab = 0
 
     var body: some View {
         VStack(spacing: 0) {
-            PaneHeader(title: "Mind map da discussão", systemImage: "point.3.connected.trianglepath.dotted")
+            HStack {
+                Label("Mind map da discussão", systemImage: "point.3.connected.trianglepath.dotted")
+                    .font(.headline)
+                Spacer()
+                Picker("", selection: $tab) {
+                    Text("Mapa").tag(0)
+                    Text("Takeaways e preparação").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 280)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.bar)
+
             if let map = model.mindMap {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if !map.centralQuestion.isEmpty {
-                            Text(map.centralQuestion)
-                                .font(.title3.weight(.semibold))
-                                .multilineTextAlignment(.center)
-                                .frame(maxWidth: .infinity)
-                                .padding(14)
-                                .background(RoundedRectangle(cornerRadius: 14).fill(Color.indigo.opacity(0.14)))
-                                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.indigo.opacity(0.5)))
-                        }
-
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 270), spacing: 12, alignment: .top)],
-                                  alignment: .leading, spacing: 12) {
-                            ForEach(Array(map.branches.enumerated()), id: \.offset) { index, branch in
-                                BranchCard(branch: branch, color: Self.palette[index % Self.palette.count])
-                            }
-                        }
-
-                        if !map.prepVsClass.isEmpty {
-                            SectionBox(title: "Preparação × aula", systemImage: "checklist") {
-                                ForEach(Array(map.prepVsClass.enumerated()), id: \.offset) { _, check in
-                                    HStack(alignment: .firstTextBaseline) {
-                                        Text(check.verdict == "confirmado" ? "✅" : check.verdict == "derrubado" ? "❌" : "❓")
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(check.claim).fontWeight(.medium)
-                                            if !check.comment.isEmpty {
-                                                Text(check.comment).font(.callout).foregroundStyle(.secondary)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if !map.takeaways.isEmpty {
-                            SectionBox(title: "Takeaways", systemImage: "star") {
-                                ForEach(Array(map.takeaways.enumerated()), id: \.offset) { _, t in
-                                    Text("• \(t)")
-                                }
-                            }
-                        }
-                        if !map.openQuestions.isEmpty {
-                            SectionBox(title: "Dúvidas para revisar", systemImage: "questionmark.circle") {
-                                ForEach(Array(map.openQuestions.enumerated()), id: \.offset) { _, q in
-                                    Text("• \(q)")
-                                }
-                            }
-                        }
-                    }
-                    .padding(14)
-                    .textSelection(.enabled)
+                if tab == 0 {
+                    MindMapCanvas(map: map, previouslyNew: model.previouslyNew)
+                } else {
+                    SummaryList(map: map)
                 }
             } else {
                 ContentUnavailableView(
                     "O mind map aparece aqui",
                     systemImage: "point.3.connected.trianglepath.dotted",
-                    description: Text("Ele é montado com a fala da aula, suas anotações e o material da sessão.")
+                    description: Text("Ele é montado com a fala da aula, suas anotações e o material da sessão. Os pontos novos aparecem em amarelo e o ramo em discussão ganha 🔥.")
                 )
                 .frame(maxHeight: .infinity)
             }
@@ -252,41 +242,49 @@ struct MindMapPane: View {
     }
 }
 
-struct BranchCard: View {
-    let branch: MindMap.Branch
-    let color: Color
+struct SummaryList: View {
+    let map: MindMap
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(branch.topic)
-                .font(.headline)
-                .foregroundStyle(color)
-            ForEach(Array(branch.points.enumerated()), id: \.offset) { _, point in
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(MindMap.icon(point.type)).font(.caption)
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(point.text + (point.fromNotes ? " ✍️" : ""))
-                            if !point.time.isEmpty {
-                                Text(point.time).font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if !map.centralQuestion.isEmpty {
+                    SectionBox(title: "Pergunta central", systemImage: "questionmark.bubble") {
+                        Text(map.centralQuestion)
+                    }
+                }
+                if !map.prepVsClass.isEmpty {
+                    SectionBox(title: "Preparação × aula", systemImage: "checklist") {
+                        ForEach(Array(map.prepVsClass.enumerated()), id: \.offset) { _, check in
+                            HStack(alignment: .firstTextBaseline) {
+                                Text(check.verdict == "confirmado" ? "✅" : check.verdict == "derrubado" ? "❌" : "❓")
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(check.claim).fontWeight(.medium)
+                                    if !check.comment.isEmpty {
+                                        Text(check.comment).font(.callout).foregroundStyle(.secondary)
+                                    }
+                                }
                             }
-                        }
-                        ForEach(Array(point.sub.enumerated()), id: \.offset) { _, s in
-                            Text("– \(s)")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
                         }
                     }
                 }
+                if !map.takeaways.isEmpty {
+                    SectionBox(title: "Takeaways", systemImage: "star") {
+                        ForEach(Array(map.takeaways.enumerated()), id: \.offset) { _, t in Text("• \(t)") }
+                    }
+                }
+                if !map.openQuestions.isEmpty {
+                    SectionBox(title: "Dúvidas para revisar", systemImage: "questionmark.circle") {
+                        ForEach(Array(map.openQuestions.enumerated()), id: \.offset) { _, q in Text("• \(q)") }
+                    }
+                }
+                if map.prepVsClass.isEmpty && map.takeaways.isEmpty && map.openQuestions.isEmpty {
+                    Text("Takeaways e o cruzamento com a preparação aparecem conforme a aula avança.")
+                        .foregroundStyle(.secondary)
+                }
             }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12).fill(color.opacity(0.08)))
-        .overlay(alignment: .leading) {
-            UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 12)
-                .fill(color)
-                .frame(width: 4)
+            .padding(14)
+            .textSelection(.enabled)
         }
     }
 }

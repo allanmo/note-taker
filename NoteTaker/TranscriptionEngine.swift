@@ -19,6 +19,10 @@ final class TranscriptionEngine {
         }
     }
 
+    static func supportedLocales() async -> [Locale] {
+        await SpeechTranscriber.supportedLocales
+    }
+
     private var audioEngine: AVAudioEngine?
     private var analyzer: SpeechAnalyzer?
     private var inputBuilder: AsyncStream<AnalyzerInput>.Continuation?
