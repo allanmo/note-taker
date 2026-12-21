@@ -43,13 +43,20 @@ final class Summarizer {
     - Organize por TEMAS, não por ordem cronológica; mantenha de 3 a 7 branches e funda temas parecidos.
     - Encaixe cada informação nova no branch certo. Reorganize se a conversa mudar de rumo, \
     mas não perca pontos que já estavam certos.
+    - SEM DUPLICADOS: antes de criar um ponto, veja se algum ponto existente (em qualquer branch) já fala \
+    do mesmo fato, evento, pessoa ou ideia, mesmo com outras palavras. Se falar, NÃO crie outro: \
+    enriqueça o existente (ajuste o texto se precisar e acrescente os detalhes novos em "sub"). \
+    Se já houver duplicados no mapa atual, funda-os nesta atualização.
+    - Cada branch tem no máximo ~6 pontos; se passar, agrupe pontos relacionados num só e leve o resto para "sub".
+    - "sub" também não repete o texto do ponto nem outros sub. Não escreva comentários sobre a qualidade \
+    da transcrição (ex.: "transcrição incerta"): se um trecho é ininteligível, simplesmente ignore.
     - Cada ponto é curto (até ~15 palavras). Detalhes, números, exemplos, nomes e argumentos de apoio \
     vão em "sub" (bullets curtos).
     - "from_notes": true quando o ponto veio das anotações digitadas (elas têm prioridade).
     - "is_new": true SÓ nos pontos criados ou mudados de verdade nesta atualização; false nos que já existiam.
     - "in_focus": true no branch (ou nos até 2 branches) em que a fala está AGORA, \
     pelo trecho mais recente da transcrição; false nos demais.
-    - Não reescreva o texto de pontos antigos sem motivo: mantenha a redação para ele reconhecer o mapa.
+    - Não reescreva pontos antigos sem motivo (para ele reconhecer o mapa); fundir duplicados é um bom motivo.
     - "time": "[hh:mm]" da primeira menção na transcrição, ou "" se veio só das anotações.
     - "central_question": a pergunta central, em uma frase.
     - "takeaways" e "open_questions": curtos; podem ficar vazios no começo.
@@ -59,7 +66,8 @@ final class Summarizer {
 
     private var system: String { Self.commonRules + "\n" + mode.promptInstructions }
 
-    func update(current: MindMap?, newTranscript: String, notes: String, final: Bool) async throws -> MindMap {
+    /// - consolidate: revisão de limpeza do mapa (funde duplicados e reagrupa), sem esperar fala nova.
+    func update(current: MindMap?, newTranscript: String, notes: String, final: Bool, consolidate: Bool = false) async throws -> MindMap {
         let materialBlock = material.isEmpty
             ? "\(mode.label): \(title)\n\n(Sem material de contexto.)"
             : "\(mode.label): \(title)\n\n<material_de_contexto>\n\(material)\n</material_de_contexto>"
@@ -81,6 +89,16 @@ final class Summarizer {
         \(notes.isEmpty ? "(nenhuma ainda)" : notes)
         </anotacoes_do_aluno>
         """
+        if consolidate && !final {
+            update += """
+
+
+            REVISÃO DE LIMPEZA: desta vez a tarefa principal é arrumar o mapa. Procure pontos que dizem \
+            a mesma coisa com palavras diferentes (inclusive em branches diferentes) e funda-os, juntando os detalhes \
+            em "sub". Funda branches parecidos, mova pontos para o branch mais adequado e corte repetições. \
+            Não invente conteúdo nem perca informação. Marque is_new = true só se houver fala nova acima.
+            """
+        }
         if final {
             update += "\n\nA sessão TERMINOU. Faça a versão final (is_new e in_focus todos false): consolide os branches, feche os takeaways, a seção preparação × aula e as dúvidas para revisar."
         }
@@ -89,7 +107,7 @@ final class Summarizer {
             "model": Self.model,
             "max_tokens": 16000,
             "output_config": [
-                "effort": "low",
+                "effort": (consolidate || final) ? "medium" : "low",
                 "format": ["type": "json_schema", "schema": MindMap.jsonSchema],
             ],
             "system": system,

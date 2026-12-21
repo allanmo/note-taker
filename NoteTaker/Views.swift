@@ -70,6 +70,14 @@ struct HeaderBar: View {
             }
             .disabled(!model.isRecording || model.isUpdatingMap)
 
+            Button {
+                Task { await model.consolidateNow() }
+            } label: {
+                Label("Organizar mapa", systemImage: "wand.and.stars")
+            }
+            .help("Pede à IA para juntar pontos repetidos e reagrupar os ramos")
+            .disabled(model.mindMap == nil || model.isUpdatingMap || model.isBusy)
+
             if model.isRecording {
                 Button(role: .destructive) {
                     Task { await model.stop() }

@@ -50,6 +50,7 @@ final class AppModel {
     @ObservationIgnored private var startDate = Date()
     @ObservationIgnored private var sentLines = 0
     @ObservationIgnored private var lastSentNotes = ""
+    @ObservationIgnored private var updateCount = 0
 
     private static let vaultRoot = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Mobile Documents/iCloud~md~obsidian/Documents/vida", isDirectory: true)
@@ -139,6 +140,7 @@ final class AppModel {
         lines = []
         volatileText = ""
         sentLines = 0
+        updateCount = 0
         mindMap = ctx.loadSavedMindMap()
         previouslyNew = []
         costText = ""
@@ -253,19 +255,33 @@ final class AppModel {
         await updateMindMap(final: false, force: true)
     }
 
-    private func updateMindMap(final: Bool, force: Bool = false) async {
+    /// Botão "Organizar mapa": revisão de limpeza (funde duplicados, reagrupa).
+    func consolidateNow() async {
+        await updateMindMap(final: false, force: true, consolidate: true)
+    }
+
+    /// A cada quantas leituras a IA faz sozinha uma revisão de limpeza.
+    static let consolidateEvery = 5
+
+    private func updateMindMap(final: Bool, force: Bool = false, consolidate: Bool = false) async {
         guard let summarizer, let session, !isUpdatingMap else { return }
         let newLines = Array(lines.dropFirst(sentLines))
         let currentNotes = notes
         let nothingNew = newLines.isEmpty && currentNotes == lastSentNotes
         if nothingNew && !final && !force { return }
         if newLines.isEmpty && mindMap == nil && currentNotes.isEmpty { return }
+        // Revisão de limpeza automática a cada N leituras (o mapa cresce e tende a repetir pontos).
+        updateCount += 1
+        let cleanUp = consolidate || (mindMap != nil && updateCount % Self.consolidateEvery == 0)
 
         isUpdatingMap = true
         defer { isUpdatingMap = false }
         let transcript = newLines.map { "[\($0.stamp)] \($0.text)" }.joined(separator: "\n")
         do {
-            let updated = try await summarizer.update(current: mindMap, newTranscript: transcript, notes: currentNotes, final: final)
+            if cleanUp && !final { status = "Organizando o mapa (juntando pontos repetidos)…" }
+            let updated = try await summarizer.update(current: mindMap, newTranscript: transcript, notes: currentNotes,
+                                                      final: final, consolidate: cleanUp)
+            if cleanUp && !final { status = "Mapa organizado." }
             previouslyNew = Set((mindMap?.branches ?? []).flatMap(\.points).filter(\.isNew).map(\.text))
             mindMap = updated
             sentLines += newLines.count
