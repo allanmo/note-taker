@@ -29,7 +29,7 @@ struct MindMap: Codable, Equatable {
 
     struct Point: Codable, Equatable {
         var text: String
-        var type: String // ideia | pergunta | resposta | dado | framework | exemplo
+        var type: String // ideia | pergunta | resposta | dado | framework | exemplo | insight | tensao | acao
         var fromNotes: Bool
         var isNew: Bool
         var time: String
@@ -79,7 +79,7 @@ extension MindMap {
 
         let point = obj([
             "text": str,
-            "type": ["type": "string", "enum": ["ideia", "pergunta", "resposta", "dado", "framework", "exemplo"]],
+            "type": ["type": "string", "enum": ["ideia", "pergunta", "resposta", "dado", "framework", "exemplo", "insight", "tensao", "acao"]],
             "from_notes": ["type": "boolean"],
             "is_new": ["type": "boolean"],
             "time": str,
@@ -104,7 +104,7 @@ extension MindMap {
 // MARK: - Markdown para o Obsidian (mermaid mindmap + bullets)
 
 extension MindMap {
-    func markdown(title: String) -> String {
+    func markdown(title: String, mode: UsageMode) -> String {
         var md = "# Mind map — \(title)\n\n"
         if !centralQuestion.isEmpty {
             md += "> [!question] Pergunta central\n> \(centralQuestion)\n\n"
@@ -140,10 +140,10 @@ extension MindMap {
             md += "\n"
         }
         if !takeaways.isEmpty {
-            md += "## Takeaways\n\n" + takeaways.map { "- \($0)" }.joined(separator: "\n") + "\n\n"
+            md += "## \(mode.takeawaysTitle)\n\n" + takeaways.map { "- \($0)" }.joined(separator: "\n") + "\n\n"
         }
         if !openQuestions.isEmpty {
-            md += "## Dúvidas para revisar\n\n" + openQuestions.map { "- [ ] \($0)" }.joined(separator: "\n") + "\n"
+            md += "## \(mode.openQuestionsTitle)\n\n" + openQuestions.map { "- [ ] \($0)" }.joined(separator: "\n") + "\n"
         }
         return md
     }
@@ -155,6 +155,9 @@ extension MindMap {
         case "dado": return "📊"
         case "framework": return "🧩"
         case "exemplo": return "📌"
+        case "insight": return "✨"
+        case "tensao": return "⚡️"
+        case "acao": return "➡️"
         default: return "💡"
         }
     }

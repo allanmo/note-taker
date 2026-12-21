@@ -25,10 +25,15 @@ final class AppModel {
     var isRecording = false
     var isBusy = false
     var isUpdatingMap = false
-    var status = "Escolha a pasta da sessão (Session N) para começar."
+    var status = "Escolha o modo e a pasta para começar."
     var costText = ""
     var lastMapUpdate: Date?
-    var everyMinutes: Double = 3
+    /// Aula, Estudo ou Reflexão.
+    var mode: UsageMode = UsageMode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .aula
+    /// De quanto em quanto tempo a IA lê a fala nova (segundos). Guardado por modo.
+    var intervalSeconds: Double = AppModel.savedInterval(for: UsageMode(rawValue: UserDefaults.standard.string(forKey: "mode") ?? "") ?? .aula)
+    /// Custo médio medido de uma leitura (US$); antes da primeira, usa a estimativa padrão.
+    var costPerUpdate: Double = AppModel.defaultCostPerUpdate
     var localeID = UserDefaults.standard.string(forKey: "localeID") ?? "en-US"
     /// Idiomas que a transcrição da Apple suporta neste Mac (carregados ao abrir o app).
     var availableLocales: [LocaleOption] = []
@@ -46,8 +51,45 @@ final class AppModel {
     @ObservationIgnored private var sentLines = 0
     @ObservationIgnored private var lastSentNotes = ""
 
-    private static let vaultMBA = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Mobile Documents/iCloud~md~obsidian/Documents/vida/01 Carreira/MBA IESE", isDirectory: true)
+    private static let vaultRoot = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Mobile Documents/iCloud~md~obsidian/Documents/vida", isDirectory: true)
+    private static let vaultMBA = vaultRoot.appendingPathComponent("01 Carreira/MBA IESE", isDirectory: true)
+
+    /// Estimativa de uma leitura com Haiku 5.5 (~4 mil tokens de entrada e ~2,5 mil de saída).
+    static let defaultCostPerUpdate = 0.0017
+    static let intervalOptions: [Double] = [30, 60, 120, 180, 300, 600]
+
+    static func savedInterval(for mode: UsageMode) -> Double {
+        let v = UserDefaults.standard.double(forKey: "interval.\(mode.rawValue)")
+        return v > 0 ? v : mode.defaultInterval
+    }
+
+    static func intervalLabel(_ seconds: Double) -> String {
+        seconds < 60 ? "\(Int(seconds)) s" : "\(Int(seconds / 60)) min"
+    }
+
+    /// Custo estimado por hora no intervalo escolhido (se houver fala o tempo todo).
+    var costPerHour: Double { 3600 / intervalSeconds * costPerUpdate }
+
+    func intervalChanged() {
+        UserDefaults.standard.set(intervalSeconds, forKey: "interval.\(mode.rawValue)")
+        if isRecording { status = "A IA agora lê a cada \(Self.intervalLabel(intervalSeconds))." }
+    }
+
+    func modeChanged() {
+        guard !isRecording else { return }
+        UserDefaults.standard.set(mode.rawValue, forKey: "mode")
+        intervalSeconds = Self.savedInterval(for: mode)
+        session = nil
+        notes = ""
+        lines = []
+        volatileText = ""
+        mindMap = nil
+        previouslyNew = []
+        costText = ""
+        lastMapUpdate = nil
+        status = mode == .aula ? "Escolha a pasta da sessão (Session N) para começar." : "Escolha a pasta onde salvar para começar."
+    }
 
     // MARK: - Idiomas
 
@@ -74,21 +116,23 @@ final class AppModel {
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
-        panel.prompt = "Usar esta sessão"
-        panel.message = "Escolha a pasta Session N da aula"
-        if let last = UserDefaults.standard.url(forKey: "lastSessionParent") {
+        panel.canCreateDirectories = true
+        panel.prompt = mode == .aula ? "Usar esta sessão" : "Usar esta pasta"
+        panel.message = mode.chooseFolderMessage
+        let key = "lastFolder.\(mode.rawValue)"
+        if let last = UserDefaults.standard.url(forKey: key) {
             panel.directoryURL = last
         } else {
-            panel.directoryURL = Self.vaultMBA
+            panel.directoryURL = mode == .aula ? Self.vaultMBA : Self.vaultRoot
         }
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        UserDefaults.standard.set(url.deletingLastPathComponent(), forKey: "lastSessionParent")
+        UserDefaults.standard.set(mode == .aula ? url.deletingLastPathComponent() : url, forKey: key)
         select(sessionDir: url)
     }
 
     func select(sessionDir: URL) {
         guard !isRecording else { return }
-        let ctx = SessionContext(sessionDir: sessionDir)
+        let ctx = SessionContext(sessionDir: sessionDir, mode: mode)
         session = ctx
         notes = ctx.readNotes()
         lastSentNotes = ""
@@ -98,8 +142,10 @@ final class AppModel {
         mindMap = ctx.loadSavedMindMap()
         previouslyNew = []
         costText = ""
+        lastMapUpdate = nil
+        costPerUpdate = Self.defaultCostPerUpdate
         status = mindMap == nil
-            ? "Sessão pronta. Aperte Começar quando a aula iniciar."
+            ? mode.readyMessage
             : "Retomando o mind map salvo hoje. Aperte Começar para continuar."
     }
 
@@ -128,8 +174,8 @@ final class AppModel {
             if let key = Keychain.anthropicKey() {
                 var log: [String] = []
                 let material = session.loadMaterial { log.append($0) }
-                summarizer = Summarizer(apiKey: key, title: session.title, material: material)
-                status = material.isEmpty ? "Sem material da aula; o mind map sai só da fala e das suas notas." : log.joined(separator: " · ")
+                summarizer = Summarizer(apiKey: key, title: session.title, material: material, mode: mode)
+                status = log.joined(separator: " · ")
             } else {
                 summarizer = nil
                 status = "Chave da API não encontrada no Keychain: só a transcrição vai funcionar."
@@ -146,7 +192,7 @@ final class AppModel {
             isRecording = true
             status = summarizer == nil
                 ? "Gravando (sem IA: chave da API não encontrada)."
-                : "Gravando. O mind map atualiza a cada \(Int(everyMinutes)) min."
+                : "Gravando. A IA lê a cada \(Self.intervalLabel(intervalSeconds)) (≈ \(String(format: "US$ %.2f", costPerHour))/hora)."
             startTicker()
         } catch {
             status = "Não consegui começar: \(error.localizedDescription)"
@@ -173,7 +219,7 @@ final class AppModel {
             status = "Fazendo a versão final do mind map…"
             await updateMindMap(final: true)
         }
-        status = "Aula encerrada. Tudo salvo na pasta da sessão." + (costText.isEmpty ? "" : " Custo: \(costText).")
+        status = "Encerrado. Tudo salvo na pasta escolhida." + (costText.isEmpty ? "" : " Custo: \(costText).")
     }
 
     private func addFinal(_ text: String) {
@@ -186,12 +232,17 @@ final class AppModel {
 
     private func startTicker() {
         guard summarizer != nil else { return }
+        // Confere a cada 5 s se já passou o intervalo: assim mudar o intervalo vale na hora.
         ticker = Task { [weak self] in
+            var lastRun = Date()
             while !Task.isCancelled {
-                let minutes = self?.everyMinutes ?? 3
-                try? await Task.sleep(for: .seconds(minutes * 60))
+                try? await Task.sleep(for: .seconds(5))
                 if Task.isCancelled { break }
-                await self?.updateMindMap(final: false)
+                guard let self else { break }
+                if Date().timeIntervalSince(lastRun) >= self.intervalSeconds {
+                    lastRun = Date()
+                    await self.updateMindMap(final: false)
+                }
             }
         }
     }
@@ -222,6 +273,7 @@ final class AppModel {
             lastMapUpdate = Date()
             session.save(mindMap: updated)
             costText = String(format: "US$ %.3f", summarizer.estimatedCost)
+            if let measured = summarizer.costPerUpdate { costPerUpdate = measured }
         } catch {
             status = "Falha ao atualizar o mind map (\(error.localizedDescription)). Tento de novo na próxima rodada."
         }

@@ -18,7 +18,7 @@ struct ContentView: View {
             Divider()
             StatusBar()
         }
-        .frame(minWidth: 1000, minHeight: 600)
+        .frame(minWidth: 1180, minHeight: 600)
     }
 }
 
@@ -28,11 +28,23 @@ struct HeaderBar: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
+        @Bindable var model = model
         HStack(spacing: 12) {
+            Picker("Modo", selection: $model.mode) {
+                ForEach(UsageMode.allCases) { m in
+                    Label(m.label, systemImage: m.icon).tag(m)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .disabled(model.isRecording)
+            .onChange(of: model.mode) { model.modeChanged() }
+
             Button {
                 model.chooseSession()
             } label: {
-                Label(model.session?.title ?? "Escolher sessão…", systemImage: "folder")
+                Label(model.session?.title ?? model.mode.chooseFolderTitle, systemImage: "folder")
                     .lineLimit(1)
             }
             .disabled(model.isRecording)
@@ -40,6 +52,8 @@ struct HeaderBar: View {
             LanguagePicker()
 
             Spacer()
+
+            IntervalPicker()
 
             if model.isUpdatingMap {
                 ProgressView().controlSize(.small)
@@ -76,6 +90,30 @@ struct HeaderBar: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+}
+
+struct IntervalPicker: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        HStack(spacing: 6) {
+            Picker(selection: $model.intervalSeconds) {
+                ForEach(AppModel.intervalOptions, id: \.self) { sec in
+                    Text("IA lê a cada \(AppModel.intervalLabel(sec))").tag(sec)
+                }
+            } label: {
+                Image(systemName: "timer")
+            }
+            .fixedSize()
+            .onChange(of: model.intervalSeconds) { model.intervalChanged() }
+
+            Text(String(format: "≈ US$ %.2f/h", model.costPerHour))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .help("Leituras mais frequentes deixam o mapa mais atual, mas custam mais. A estimativa vale para fala contínua e fica mais precisa depois das primeiras leituras.")
     }
 }
 
@@ -214,7 +252,7 @@ struct MindMapPane: View {
                 Spacer()
                 Picker("", selection: $tab) {
                     Text("Mapa").tag(0)
-                    Text("Takeaways e preparação").tag(1)
+                    Text(model.mode.summaryTabTitle).tag(1)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
@@ -228,13 +266,13 @@ struct MindMapPane: View {
                 if tab == 0 {
                     MindMapCanvas(map: map, previouslyNew: model.previouslyNew)
                 } else {
-                    SummaryList(map: map)
+                    SummaryList(map: map, mode: model.mode)
                 }
             } else {
                 ContentUnavailableView(
                     "O mind map aparece aqui",
                     systemImage: "point.3.connected.trianglepath.dotted",
-                    description: Text("Ele é montado com a fala da aula, suas anotações e o material da sessão. Os pontos novos aparecem em amarelo e o ramo em discussão ganha 🔥.")
+                    description: Text(model.mode.emptyMapHint + " Os pontos novos aparecem em amarelo e o ramo do momento ganha 🔥.")
                 )
                 .frame(maxHeight: .infinity)
             }
@@ -244,6 +282,7 @@ struct MindMapPane: View {
 
 struct SummaryList: View {
     let map: MindMap
+    let mode: UsageMode
 
     var body: some View {
         ScrollView {
@@ -269,17 +308,17 @@ struct SummaryList: View {
                     }
                 }
                 if !map.takeaways.isEmpty {
-                    SectionBox(title: "Takeaways", systemImage: "star") {
+                    SectionBox(title: mode.takeawaysTitle, systemImage: "star") {
                         ForEach(Array(map.takeaways.enumerated()), id: \.offset) { _, t in Text("• \(t)") }
                     }
                 }
                 if !map.openQuestions.isEmpty {
-                    SectionBox(title: "Dúvidas para revisar", systemImage: "questionmark.circle") {
+                    SectionBox(title: mode.openQuestionsTitle, systemImage: "questionmark.circle") {
                         ForEach(Array(map.openQuestions.enumerated()), id: \.offset) { _, q in Text("• \(q)") }
                     }
                 }
                 if map.prepVsClass.isEmpty && map.takeaways.isEmpty && map.openQuestions.isEmpty {
-                    Text("Takeaways e o cruzamento com a preparação aparecem conforme a aula avança.")
+                    Text("Este resumo vai aparecendo conforme a sessão avança.")
                         .foregroundStyle(.secondary)
                 }
             }

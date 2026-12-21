@@ -9,57 +9,60 @@ final class Summarizer {
     private let apiKey: String
     private let title: String
     private let material: String
+    private let mode: UsageMode
+    private(set) var updates = 0
 
     private(set) var inputTokens = 0
     private(set) var cachedTokens = 0
     private(set) var outputTokens = 0
 
-    init(apiKey: String, title: String, material: String) {
+    init(apiKey: String, title: String, material: String, mode: UsageMode) {
         self.apiKey = apiKey
         self.title = title
         self.material = material
+        self.mode = mode
     }
+
+    /// Custo médio de uma leitura da IA (US$), medido nesta sessão.
+    var costPerUpdate: Double? { updates > 0 ? estimatedCost / Double(updates) : nil }
 
     /// Custo estimado em US$ (Haiku 5.5: US$0,10 entrada, US$0,01 cache, US$0,50 saída por milhão).
     var estimatedCost: Double {
         Double(inputTokens) * 0.10 / 1e6 + Double(cachedTokens) * 0.01 / 1e6 + Double(outputTokens) * 0.50 / 1e6
     }
 
-    private static let system = """
-    Você é o "note taker" de um aluno de MBA no IESE (aulas em inglês, método do caso). \
-    Durante a aula você mantém um MIND MAP vivo dos pontos de discussão, em português, \
-    que ele vê num painel do app e depois no Obsidian.
+    private static let commonRules = """
+    Você é o "note taker" do Allan, aluno de MBA. Enquanto ele usa o app, você mantém um MIND MAP vivo, \
+    em português, que ele vê num painel do app e depois no Obsidian.
 
-    Você recebe: (1) o material ou o resumo pré-aula da sessão, (2) o mind map atual em JSON, \
+    Você recebe: (1) o material de contexto, se houver, (2) o mind map atual em JSON, \
     (3) o trecho NOVO da transcrição automática desde a última atualização, com horários [hh:mm:ss], \
-    e (4) as anotações do aluno até agora.
+    e (4) as anotações digitadas por ele até agora.
 
-    Devolva o mind map COMPLETO atualizado no schema pedido. Regras:
-    - Organize por TEMAS DE DISCUSSÃO, não por ordem cronológica. Cada branch é um tema \
-    (ex.: "Vantagem competitiva da SHEIN", "Push vs. pull"); mantenha de 3 a 7 branches e funda temas parecidos.
-    - Encaixe cada informação nova no branch certo. Reorganize se a discussão mudar de rumo, \
+    Devolva o mind map COMPLETO atualizado no schema pedido. Regras gerais:
+    - Organize por TEMAS, não por ordem cronológica; mantenha de 3 a 7 branches e funda temas parecidos.
+    - Encaixe cada informação nova no branch certo. Reorganize se a conversa mudar de rumo, \
     mas não perca pontos que já estavam certos.
     - Cada ponto é curto (até ~15 palavras). Detalhes, números, exemplos, nomes e argumentos de apoio \
     vão em "sub" (bullets curtos).
-    - "type": ideia, pergunta (do professor), resposta (da turma/professor), dado (número), framework ou exemplo.
-    - "from_notes": true quando o ponto veio das anotações do aluno (elas têm prioridade).
+    - "from_notes": true quando o ponto veio das anotações digitadas (elas têm prioridade).
     - "is_new": true SÓ nos pontos criados ou mudados de verdade nesta atualização; false nos que já existiam.
-    - "in_focus": true no branch (ou nos até 2 branches) em que a discussão está AGORA, \
+    - "in_focus": true no branch (ou nos até 2 branches) em que a fala está AGORA, \
     pelo trecho mais recente da transcrição; false nos demais.
-    - Não reescreva o texto de pontos antigos sem motivo: mantenha a redação para o aluno reconhecer o mapa.
+    - Não reescreva o texto de pontos antigos sem motivo: mantenha a redação para ele reconhecer o mapa.
     - "time": "[hh:mm]" da primeira menção na transcrição, ou "" se veio só das anotações.
-    - "central_question": a pergunta que a aula está tentando responder, em uma frase.
-    - "prep_vs_class": só se houver resumo pré-aula com afirmações ou assertion trees: \
-    o que a aula confirmou, derrubou ou deixou em aberto. Senão, lista vazia.
-    - "takeaways" e "open_questions": curtos; podem ficar vazios no começo da aula.
+    - "central_question": a pergunta central, em uma frase.
+    - "takeaways" e "open_questions": curtos; podem ficar vazios no começo.
     - A transcrição é automática e tem erros: interprete pelo contexto e não invente falas.
-    - Termos técnicos e nomes de frameworks podem ficar em inglês.
+    - Termos técnicos e nomes de frameworks podem ficar no idioma original.
     """
+
+    private var system: String { Self.commonRules + "\n" + mode.promptInstructions }
 
     func update(current: MindMap?, newTranscript: String, notes: String, final: Bool) async throws -> MindMap {
         let materialBlock = material.isEmpty
-            ? "Sessão: \(title)\n\n(Sem material nem resumo pré-aula.)"
-            : "Sessão: \(title)\n\n<material_da_sessao>\n\(material)\n</material_da_sessao>"
+            ? "\(mode.label): \(title)\n\n(Sem material de contexto.)"
+            : "\(mode.label): \(title)\n\n<material_de_contexto>\n\(material)\n</material_de_contexto>"
 
         var currentJSON = "(vazio: primeira atualização)"
         if let current, let data = try? JSONEncoder().encode(current), let s = String(data: data, encoding: .utf8) {
@@ -79,7 +82,7 @@ final class Summarizer {
         </anotacoes_do_aluno>
         """
         if final {
-            update += "\n\nA aula TERMINOU. Faça a versão final (is_new e in_focus todos false): consolide os branches, feche os takeaways, a seção preparação × aula e as dúvidas para revisar."
+            update += "\n\nA sessão TERMINOU. Faça a versão final (is_new e in_focus todos false): consolide os branches, feche os takeaways, a seção preparação × aula e as dúvidas para revisar."
         }
 
         let body: [String: Any] = [
@@ -89,7 +92,7 @@ final class Summarizer {
                 "effort": "low",
                 "format": ["type": "json_schema", "schema": MindMap.jsonSchema],
             ],
-            "system": Self.system,
+            "system": system,
             "messages": [[
                 "role": "user",
                 "content": [
@@ -116,6 +119,7 @@ final class Summarizer {
             throw Self.error("HTTP \(status): \(message)")
         }
 
+        updates += 1
         if let usage = json["usage"] as? [String: Any] {
             inputTokens += (usage["input_tokens"] as? Int ?? 0) + (usage["cache_creation_input_tokens"] as? Int ?? 0)
             cachedTokens += usage["cache_read_input_tokens"] as? Int ?? 0

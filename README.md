@@ -8,6 +8,18 @@ App para Mac que monta, ao vivo, um **mind map dos pontos de discussão** de uma
 
 A IA é o Claude Haiku 5.5: cerca de US$0,05 por aula de 1h15.
 
+## Modos
+
+| Modo | Para quê | Onde salva | Contexto para a IA |
+|---|---|---|---|
+| **Aula** | aula do MBA | `Session N/Claude generated/` | Case Resume pré-aula ou PDFs da sessão |
+| **Estudo** | estudar sozinho explicando em voz alta | na pasta escolhida, com data e hora no nome | notas `.md` e PDFs da pasta |
+| **Reflexão** | pensar em voz alta e organizar as ideias | na pasta escolhida, com data e hora no nome | nenhum |
+
+Cada modo organiza o mapa de um jeito: Aula por temas da discussão (com preparação × aula), Estudo por conceitos (com lacunas e erros de explicação ⚡️), Reflexão por dimensões do pensamento (insights ✨, tensões ⚡️, próximos passos ➡️, perguntas para continuar).
+
+**Frequência da IA:** no ⏲ da barra de cima, de 30 s a 10 min, com o custo estimado por hora ao lado (fala contínua; fica mais preciso depois das primeiras leituras). Padrões: Aula 3 min, Estudo 2 min, Reflexão 1 min. Dá para mudar durante a sessão e sempre existe o **Atualizar agora**.
+
 ## A janela
 
 | Minhas anotações | Transcrição ao vivo | Mind map da discussão |

@@ -230,7 +230,7 @@ struct MindMapCanvas: View {
                 .shadow(color: b.inFocus ? color.opacity(0.55) : .clear, radius: 10)
                 .overlay(alignment: .top) {
                     if b.inFocus {
-                        Text("🔥 em discussão agora")
+                        Text("🔥 agora")
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 6).padding(.vertical, 2)
                             .background(Capsule().fill(color))
