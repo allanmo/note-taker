@@ -138,12 +138,17 @@ struct MindMapCanvas: View {
 
     @State private var zoom: CGFloat = 0.8
     @State private var pinchStart: CGFloat?
+    /// Liga o "ajustar à tela": o zoom acompanha o crescimento do mapa.
+    /// Desliga sozinho quando você mexe no zoom; o botão ⤢ liga de novo.
+    @State private var autoFit = true
+    @State private var viewport: CGSize = .zero
 
     static let palette: [Color] = [.blue, .orange, .green, .purple, .pink, .teal, .brown, .indigo]
 
     var body: some View {
         let layout = MindMapLayout(map: map)
         ZStack(alignment: .bottomTrailing) {
+            GeometryReader { geo in
             ScrollView([.horizontal, .vertical]) {
                 ZStack(alignment: .topLeading) {
                     Canvas { context, _ in
@@ -171,16 +176,23 @@ struct MindMapCanvas: View {
                 .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
                 .scaleEffect(zoom, anchor: .topLeading)
                 .frame(width: layout.size.width * zoom, height: layout.size.height * zoom, alignment: .topLeading)
+                // Quando o mapa cabe na tela, fica centralizado
+                .frame(minWidth: geo.size.width, minHeight: geo.size.height)
             }
             .defaultScrollAnchor(.center)
             .gesture(
                 MagnifyGesture()
                     .onChanged { value in
+                        autoFit = false
                         if pinchStart == nil { pinchStart = zoom }
                         zoom = clamp((pinchStart ?? zoom) * value.magnification)
                     }
                     .onEnded { _ in pinchStart = nil }
             )
+            .onAppear { viewport = geo.size; fit(layout.size, animated: false) }
+            .onChange(of: geo.size) { viewport = geo.size; fit(layout.size, animated: false) }
+            .onChange(of: layout.size) { fit(layout.size, animated: true) }
+            }
 
             zoomControls.padding(10)
         }
@@ -189,13 +201,18 @@ struct MindMapCanvas: View {
 
     private var zoomControls: some View {
         HStack(spacing: 2) {
-            Button { zoom = clamp(zoom / 1.2) } label: { Image(systemName: "minus.magnifyingglass") }
+            Button { autoFit = false; zoom = clamp(zoom / 1.2) } label: { Image(systemName: "minus.magnifyingglass") }
                 .keyboardShortcut("-", modifiers: .command)
             Text("\(Int(zoom * 100))%").font(.caption.monospacedDigit()).frame(width: 44)
-            Button { zoom = clamp(zoom * 1.2) } label: { Image(systemName: "plus.magnifyingglass") }
+            Button { autoFit = false; zoom = clamp(zoom * 1.2) } label: { Image(systemName: "plus.magnifyingglass") }
                 .keyboardShortcut("=", modifiers: .command)
-            Button { zoom = 0.8 } label: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass") }
-                .help("Voltar ao zoom padrão")
+            Button {
+                autoFit = true
+                fit(MindMapLayout(map: map).size, animated: true)
+            } label: {
+                Image(systemName: autoFit ? "arrow.up.left.and.arrow.down.right.circle.fill" : "arrow.up.left.and.arrow.down.right.circle")
+            }
+            .help(autoFit ? "Ajustando à tela automaticamente conforme o mapa cresce" : "Ajustar à tela (e voltar a acompanhar o mapa)")
         }
         .buttonStyle(.borderless)
         .padding(.horizontal, 10)
@@ -203,7 +220,18 @@ struct MindMapCanvas: View {
         .background(.regularMaterial, in: Capsule())
     }
 
-    private func clamp(_ z: CGFloat) -> CGFloat { min(max(z, 0.3), 2.5) }
+    private func clamp(_ z: CGFloat) -> CGFloat { min(max(z, 0.2), 2.5) }
+
+    /// Zoom que faz o mapa inteiro caber na área visível (sem passar de 110%).
+    private func fit(_ content: CGSize, animated: Bool) {
+        guard autoFit, viewport.width > 0, viewport.height > 0, content.width > 0, content.height > 0 else { return }
+        let target = clamp(min(viewport.width / content.width, viewport.height / content.height, 1.1) * 0.97)
+        if animated {
+            withAnimation(.easeInOut(duration: 0.6)) { zoom = target }
+        } else {
+            zoom = target
+        }
+    }
 
     @ViewBuilder
     private func nodeView(_ node: MindMapLayout.Node) -> some View {
