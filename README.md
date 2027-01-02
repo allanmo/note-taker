@@ -30,7 +30,14 @@ Tudo fica na pasta da sessão, dentro de `Claude generated/`:
 - `Transcrição da aula (Session N) - dd-mm-aa.md`
 - `Mind map da aula (Session N) - dd-mm-aa.md` (diagrama Mermaid `mindmap` + bullets aninhados, abre direto no Obsidian)
 
-Se fechar e reabrir o app no mesmo dia, o mind map continua de onde parou.
+## Continuar um tema em outro dia
+
+**Continuar tema…** lista os mapas salvos (Aula, Estudo e Reflexão) em todo o vault, com busca. Escolha um e aperte **Começar**: o mapa cresce a partir do que já existia, nos mesmos arquivos.
+
+- **Transcrição:** cada gravação vira uma seção `## Continuação: <data e hora>` no mesmo arquivo.
+- **Anotações:** as novas ficam embaixo de um título com a data de hoje.
+- **Mapa:** os horários passam a mostrar o dia (`[18/12 00:12]`).
+- Se você editou o `.md` do mapa no Obsidian, o app guarda uma cópia antes de continuar, porque ele reescreve esse arquivo a cada leitura.
 
 ## Rodar
 

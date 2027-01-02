@@ -10,17 +10,20 @@ final class Summarizer {
     private let title: String
     private let material: String
     private let mode: UsageMode
+    /// O mapa vem de um dia anterior: a fala nova continua o mesmo tema.
+    private let isContinuation: Bool
     private(set) var updates = 0
 
     private(set) var inputTokens = 0
     private(set) var cachedTokens = 0
     private(set) var outputTokens = 0
 
-    init(apiKey: String, title: String, material: String, mode: UsageMode) {
+    init(apiKey: String, title: String, material: String, mode: UsageMode, isContinuation: Bool) {
         self.apiKey = apiKey
         self.title = title
         self.material = material
         self.mode = mode
+        self.isContinuation = isContinuation
     }
 
     /// Custo médio de uma leitura da IA (US$), medido nesta sessão.
@@ -64,7 +67,18 @@ final class Summarizer {
     - Termos técnicos e nomes de frameworks podem ficar no idioma original.
     """
 
-    private var system: String { Self.commonRules + "\n" + mode.promptInstructions }
+    private static let continuationRules = """
+    CONTINUAÇÃO: este tema começou em um dia anterior e está sendo retomado. O mind map atual traz o que já foi \
+    discutido; a transcrição nova é só de agora, com horários que recomeçam do zero.
+    - Trate o mapa atual como base: encaixe a fala nova nos branches existentes e crie outros só para assuntos novos.
+    - Não remova pontos dos dias anteriores por não aparecerem na fala de agora. Se ele mudou de ideia ou resolveu \
+    uma dúvida antiga, atualize o ponto e registre a mudança em "sub".
+    - Copie sem mudar o "time" dos pontos que já existem (os que têm data, como "[18/12 00:12]", são de outros dias).
+    """
+
+    private var system: String {
+        Self.commonRules + "\n" + mode.promptInstructions + (isContinuation ? "\n" + Self.continuationRules : "")
+    }
 
     /// - consolidate: revisão de limpeza do mapa (funde duplicados e reagrupa), sem esperar fala nova.
     func update(current: MindMap?, newTranscript: String, notes: String, final: Bool, consolidate: Bool = false) async throws -> MindMap {

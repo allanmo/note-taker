@@ -40,6 +40,10 @@ final class AppModel {
     /// Textos dos pontos que eram novos na atualização anterior (destaque mais fraco).
     var previouslyNew: Set<String> = []
 
+    /// Mapas salvos, para a janela "Continuar tema…".
+    var savedThemes: [SavedTheme] = []
+    var isLoadingThemes = false
+
     @ObservationIgnored let notesProxy = NotesEditorProxy()
 
     @ObservationIgnored private let engine = TranscriptionEngine()
@@ -51,6 +55,11 @@ final class AppModel {
     @ObservationIgnored private var sentLines = 0
     @ObservationIgnored private var lastSentNotes = ""
     @ObservationIgnored private var updateCount = 0
+    /// Anotações como foram abertas; enquanto nada for digitado, o arquivo não é tocado.
+    @ObservationIgnored private var loadedNotes = ""
+    @ObservationIgnored private var notesDirty = false
+    /// Dia desta gravação ("02/01") quando ela continua um tema de outro dia; senão, nil.
+    @ObservationIgnored private var continuationDay: String?
 
     private static let vaultRoot = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Mobile Documents/iCloud~md~obsidian/Documents/vida", isDirectory: true)
@@ -77,11 +86,17 @@ final class AppModel {
         if isRecording { status = "A IA agora lê a cada \(Self.intervalLabel(intervalSeconds))." }
     }
 
+    /// Trocar de sessão no meio de uma gravação ou leitura misturaria os mapas.
+    var canSwitchSession: Bool { !isRecording && !isBusy && !isUpdatingMap }
+
     func modeChanged() {
-        guard !isRecording else { return }
+        // Ao continuar um tema, o modo muda junto com a sessão: não há o que limpar.
+        guard canSwitchSession, mode != session?.mode else { return }
+        flushNotes()
         UserDefaults.standard.set(mode.rawValue, forKey: "mode")
         intervalSeconds = Self.savedInterval(for: mode)
         session = nil
+        summarizer = nil
         notes = ""
         lines = []
         volatileText = ""
@@ -132,28 +147,100 @@ final class AppModel {
     }
 
     func select(sessionDir: URL) {
-        guard !isRecording else { return }
+        guard canSwitchSession else { return }
         let ctx = SessionContext(sessionDir: sessionDir, mode: mode)
-        session = ctx
-        notes = ctx.readNotes()
-        lastSentNotes = ""
-        lines = []
-        volatileText = ""
-        sentLines = 0
-        updateCount = 0
-        mindMap = ctx.loadSavedMindMap()
-        previouslyNew = []
-        costText = ""
-        lastMapUpdate = nil
-        costPerUpdate = Self.defaultCostPerUpdate
+        load(ctx, map: ctx.loadSavedMindMap())
         status = mindMap == nil
             ? mode.readyMessage
             : "Retomando o mind map salvo hoje. Aperte Começar para continuar."
     }
 
+    private func load(_ ctx: SessionContext, map: MindMap?) {
+        flushNotes()
+        session = ctx
+        summarizer = nil
+        continuationDay = nil
+        notes = ctx.readNotes()
+        loadedNotes = notes
+        notesDirty = false
+        lastSentNotes = ""
+        lines = []
+        volatileText = ""
+        sentLines = 0
+        updateCount = 0
+        mindMap = map
+        previouslyNew = []
+        costText = ""
+        lastMapUpdate = nil
+        costPerUpdate = Self.defaultCostPerUpdate
+    }
+
+    // MARK: - Continuar um tema salvo
+
+    func loadSavedThemes() async {
+        isLoadingThemes = true
+        defer { isLoadingThemes = false }
+        // O vault inteiro, mais as pastas usadas fora dele (só 3 níveis, para não varrer o disco).
+        let defaults = UserDefaults.standard
+        let used = (defaults.stringArray(forKey: "foldersOutsideVault") ?? []).map { URL(fileURLWithPath: $0) }
+            + UsageMode.allCases.compactMap { defaults.url(forKey: "lastFolder.\($0.rawValue)") }
+        var folders: [(url: URL, maxDepth: Int?)] = [(Self.vaultRoot, nil)]
+        for url in used where !Self.isInVault(url) { folders.append((url, 3)) }
+        let search = folders
+        savedThemes = await Task.detached { SavedTheme.find(in: search) }.value
+    }
+
+    private static func isInVault(_ url: URL) -> Bool {
+        (url.standardizedFileURL.path + "/").hasPrefix(vaultRoot.standardizedFileURL.path + "/")
+    }
+
+    /// Reabre um mapa salvo, com as anotações dele. A próxima gravação continua nos mesmos arquivos.
+    func continueTheme(_ theme: SavedTheme) {
+        guard canSwitchSession else { return }
+        let ctx = theme.session
+        guard let map = ctx.loadSavedMindMap() else {
+            status = "Não consegui abrir o mapa salvo de \(ctx.title)."
+            return
+        }
+        if mode != ctx.mode {
+            mode = ctx.mode
+            UserDefaults.standard.set(mode.rawValue, forKey: "mode")
+            intervalSeconds = Self.savedInterval(for: mode)
+        }
+        load(ctx, map: map.withoutHighlights())
+        lastSentNotes = notes // o mapa salvo já leva em conta as anotações antigas
+        if ctx.startedOnEarlierDay { addNotesDateHeading() }
+        status = "Tema retomado: \(ctx.title). Aperte Começar para continuar."
+    }
+
+    /// Separa as anotações de hoje das anteriores com um título com a data.
+    private func addNotesDateHeading() {
+        let heading = "## " + Self.dayString("dd/MM/yyyy", Date())
+        guard !notes.components(separatedBy: "\n").contains(heading) else { return }
+        let alreadySent = notes == lastSentNotes
+        let previous = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        notes = (previous.isEmpty ? "" : previous + "\n\n") + heading + "\n\n"
+        if !notesDirty { loadedNotes = notes }
+        if alreadySent { lastSentNotes = notes }
+    }
+
+    private static func dayString(_ format: String, _ date: Date) -> String {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = format
+        return df.string(from: date)
+    }
+
+    /// Salva já o que foi digitado e ainda esperava a folga de 1 s.
+    private func flushNotes() {
+        saveNotesTask?.cancel()
+        if notesDirty { session?.saveNotes(notes) }
+    }
+
     /// Chamado a cada mudança no painel de anotações: salva no Anotações.md (com 1 s de folga).
     func notesChanged() {
-        guard let session else { return }
+        guard let session, notesDirty || notes != loadedNotes else { return }
+        notesDirty = true
         saveNotesTask?.cancel()
         let text = notes
         saveNotesTask = Task {
@@ -171,17 +258,11 @@ final class AppModel {
         defer { isBusy = false }
         do {
             try session.prepare()
+            let editedCopy = try session.backUpEditedMarkdown()
+            prepareContinuation(of: session)
             writer = try TranscriptWriter(url: session.transcriptURL)
-
-            if let key = Keychain.anthropicKey() {
-                var log: [String] = []
-                let material = session.loadMaterial { log.append($0) }
-                summarizer = Summarizer(apiKey: key, title: session.title, material: material, mode: mode)
-                status = log.joined(separator: " · ")
-            } else {
-                summarizer = nil
-                status = "Chave da API não encontrada no Keychain: só a transcrição vai funcionar."
-            }
+            rememberFolder(of: session)
+            summarizer = makeSummarizer(for: session)
 
             status = "Preparando o microfone…"
             startDate = Date()
@@ -195,12 +276,41 @@ final class AppModel {
             status = summarizer == nil
                 ? "Gravando (sem IA: chave da API não encontrada)."
                 : "Gravando. A IA lê a cada \(Self.intervalLabel(intervalSeconds)) (≈ \(String(format: "US$ %.2f", costPerHour))/hora)."
+            if let editedCopy { status += " Você tinha editado o mapa no Obsidian; guardei como “\(editedCopy)”." }
             startTicker()
         } catch {
             status = "Não consegui começar: \(error.localizedDescription)"
             writer?.close()
             writer = nil
         }
+    }
+
+    /// Se o tema começou em outro dia, data os horários antigos do mapa e abre a seção de hoje nas anotações.
+    private func prepareContinuation(of session: SessionContext) {
+        guard session.startedOnEarlierDay else {
+            continuationDay = nil
+            return
+        }
+        // Se a gravação anterior, com o app ainda aberto, foi em outro dia, as falas dela já estão datadas.
+        mindMap = mindMap?.datingTimes(Self.dayString("dd/MM", session.startDate))
+        continuationDay = Self.dayString("dd/MM", Date())
+        addNotesDateHeading()
+    }
+
+    private func makeSummarizer(for session: SessionContext) -> Summarizer? {
+        guard let key = Keychain.anthropicKey() else { return nil }
+        return Summarizer(apiKey: key, title: session.title, material: session.loadMaterial { _ in },
+                          mode: session.mode, isContinuation: session.startedOnEarlierDay)
+    }
+
+    /// Guarda as pastas usadas fora do vault, para "Continuar tema…" achar os mapas delas.
+    private func rememberFolder(of session: SessionContext) {
+        let key = "foldersOutsideVault"
+        let path = session.sessionDir.path
+        var folders = UserDefaults.standard.stringArray(forKey: key) ?? []
+        guard !Self.isInVault(session.sessionDir), !folders.contains(path) else { return }
+        folders.append(path)
+        UserDefaults.standard.set(folders, forKey: key)
     }
 
     func stop() async {
@@ -216,7 +326,7 @@ final class AppModel {
         volatileText = ""
         writer?.close()
         writer = nil
-        session?.saveNotes(notes)
+        flushNotes()
         if summarizer != nil {
             status = "Fazendo a versão final do mind map…"
             await updateMindMap(final: true)
@@ -257,6 +367,16 @@ final class AppModel {
 
     /// Botão "Organizar mapa": revisão de limpeza (funde duplicados, reagrupa).
     func consolidateNow() async {
+        // Mapa reaberto e ainda sem gravação: a IA não foi preparada.
+        if summarizer == nil, let session {
+            // Organizar também reescreve o .md; sem a cópia, edições feitas no Obsidian se perderiam.
+            do { _ = try session.backUpEditedMarkdown() } catch {
+                status = "Não consegui guardar uma cópia do mapa editado: \(error.localizedDescription)"
+                return
+            }
+            summarizer = makeSummarizer(for: session)
+            if summarizer == nil { status = "Chave da API não encontrada no Keychain: não dá para organizar o mapa." }
+        }
         await updateMindMap(final: false, force: true, consolidate: true)
     }
 
@@ -279,8 +399,9 @@ final class AppModel {
         let transcript = newLines.map { "[\($0.stamp)] \($0.text)" }.joined(separator: "\n")
         do {
             if cleanUp && !final { status = "Organizando o mapa (juntando pontos repetidos)…" }
-            let updated = try await summarizer.update(current: mindMap, newTranscript: transcript, notes: currentNotes,
+            var updated = try await summarizer.update(current: mindMap, newTranscript: transcript, notes: currentNotes,
                                                       final: final, consolidate: cleanUp)
+            if let continuationDay { updated = updated.datingTimes(continuationDay) }
             if cleanUp && !final { status = "Mapa organizado." }
             previouslyNew = Set((mindMap?.branches ?? []).flatMap(\.points).filter(\.isNew).map(\.text))
             mindMap = updated
