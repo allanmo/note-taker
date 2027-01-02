@@ -26,6 +26,7 @@ struct ContentView: View {
 
 struct HeaderBar: View {
     @Environment(AppModel.self) private var model
+    @State private var showingThemes = false
 
     var body: some View {
         @Bindable var model = model
@@ -38,7 +39,7 @@ struct HeaderBar: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .fixedSize()
-            .disabled(model.isRecording)
+            .disabled(!model.canSwitchSession)
             .onChange(of: model.mode) { model.modeChanged() }
 
             Button {
@@ -47,7 +48,21 @@ struct HeaderBar: View {
                 Label(model.session?.title ?? model.mode.chooseFolderTitle, systemImage: "folder")
                     .lineLimit(1)
             }
-            .disabled(model.isRecording)
+            .disabled(!model.canSwitchSession)
+
+            if !model.isRecording {
+                Button {
+                    showingThemes = true
+                } label: {
+                    Label("Continuar tema…", systemImage: "clock.arrow.circlepath")
+                        .lineLimit(1)
+                }
+                .help("Reabre um mapa salvo, de qualquer dia, para continuar de onde parou")
+                .disabled(!model.canSwitchSession)
+                .sheet(isPresented: $showingThemes) {
+                    ThemePicker().environment(model)
+                }
+            }
 
             LanguagePicker()
 
@@ -63,12 +78,14 @@ struct HeaderBar: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
 
-            Button {
-                Task { await model.updateNow() }
-            } label: {
-                Label("Atualizar agora", systemImage: "arrow.clockwise")
+            if model.isRecording {
+                Button {
+                    Task { await model.updateNow() }
+                } label: {
+                    Label("Atualizar agora", systemImage: "arrow.clockwise")
+                }
+                .disabled(model.isUpdatingMap)
             }
-            .disabled(!model.isRecording || model.isUpdatingMap)
 
             Button {
                 Task { await model.consolidateNow() }
@@ -93,11 +110,94 @@ struct HeaderBar: View {
                     Label("Começar", systemImage: "record.circle")
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(model.session == nil || model.isBusy)
+                .disabled(model.session == nil || model.isBusy || model.isUpdatingMap)
             }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
+    }
+}
+
+/// Lista dos mapas salvos, para retomar um tema em outro dia.
+struct ThemePicker: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var selection: String?
+
+    private var themes: [SavedTheme] { model.savedThemes.filter { $0.matches(query) } }
+    private var selected: SavedTheme? { themes.first { $0.id == selection } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Continuar tema").font(.title3.bold())
+            TextField("Buscar por assunto, aula ou pasta", text: $query)
+                .textFieldStyle(.roundedBorder)
+
+            List(selection: $selection) {
+                ForEach(themes) { theme in
+                    ThemeRow(theme: theme)
+                }
+            }
+            // Duplo clique (ou Enter) na linha abre o tema.
+            .contextMenu(forSelectionType: String.self) { _ in EmptyView() } primaryAction: { ids in
+                if let theme = themes.first(where: { ids.contains($0.id) }) { open(theme) }
+            }
+            .overlay {
+                if model.isLoadingThemes && model.savedThemes.isEmpty {
+                    ProgressView("Procurando os mapas salvos…")
+                } else if themes.isEmpty {
+                    Text(query.isEmpty ? "Nenhum mapa salvo ainda." : "Nenhum mapa com “\(query)”.")
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancelar", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Continuar") {
+                    if let selected { open(selected) }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(selected == nil)
+            }
+        }
+        .padding(18)
+        .frame(width: 620, height: 480)
+        .task { await model.loadSavedThemes() }
+    }
+
+    private func open(_ theme: SavedTheme) {
+        model.continueTheme(theme)
+        dismiss()
+    }
+}
+
+struct ThemeRow: View {
+    let theme: SavedTheme
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: theme.session.mode.icon)
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(theme.centralQuestion.isEmpty ? theme.session.title : theme.centralQuestion)
+                    .fontWeight(.medium)
+                    .lineLimit(2)
+                Text("\(theme.session.title) · última vez em \(theme.modified.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if !theme.topics.isEmpty {
+                    Text(theme.topics.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .padding(.vertical, 4)
     }
 }
 

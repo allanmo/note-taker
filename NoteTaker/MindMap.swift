@@ -67,6 +67,34 @@ struct MindMap: Codable, Equatable {
     }
 }
 
+// MARK: - Continuação em outro dia
+
+extension MindMap {
+    /// Põe o dia nos horários que ainda não têm ("[00:12]" → "[18/12 00:12]"), porque os
+    /// horários das falas recomeçam do zero a cada gravação.
+    func datingTimes(_ day: String) -> MindMap {
+        var map = self
+        for b in map.branches.indices {
+            for p in map.branches[b].points.indices {
+                let time = map.branches[b].points[p].time
+                guard !time.isEmpty, !time.contains("/") else { continue }
+                map.branches[b].points[p].time = time.hasPrefix("[") ? "[\(day) \(time.dropFirst())" : "\(day) \(time)"
+            }
+        }
+        return map
+    }
+
+    /// Sem os destaques de "novo" e "em foco" da última leitura.
+    func withoutHighlights() -> MindMap {
+        var map = self
+        for b in map.branches.indices {
+            map.branches[b].inFocus = false
+            for p in map.branches[b].points.indices { map.branches[b].points[p].isNew = false }
+        }
+        return map
+    }
+}
+
 // MARK: - JSON Schema para output_config.format
 
 extension MindMap {
